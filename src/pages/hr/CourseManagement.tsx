@@ -1,13 +1,15 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { getAllCourses, getAllEnrollments, deleteCourse, getProgressByEnrollment } from '../../data/store';
-import { METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, CATEGORIES, CATEGORY_COLORS, STATUS_LABELS, STATUS_COLORS, formatDate } from '../../utils/constants';
-import type { Course, TrainingMethod, SkillCategory } from '../../types';
-import { Search, Plus, Edit2, Trash2, Users, Clock, Calendar, BarChart3, Filter, Eye, ChevronRight } from 'lucide-react';
+import { getAllCourses, getAllEnrollments, deleteCourse, getProgressByEnrollment, getQuestionsByCourse, answerQuestion, getAllUsers, getCurrentUser } from '../../data/store';
+import { METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, CATEGORIES, CATEGORY_COLORS, STATUS_LABELS, STATUS_COLORS, formatDate, formatDateTime } from '../../utils/constants';
+import type { Course, TrainingMethod, SkillCategory, ChapterQuestion } from '../../types';
+import { Search, Plus, Edit2, Trash2, Users, Clock, Calendar, BarChart3, Filter, Eye, ChevronRight, MessageCircle, X, Send, CheckCircle } from 'lucide-react';
 
 export default function CourseManagement() {
-  const courses = getAllCourses();
-  const enrollments = getAllEnrollments();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const courses = useMemo(() => getAllCourses(), [refreshKey]);
+  const enrollments = useMemo(() => getAllEnrollments(), [refreshKey]);
+  const allUsers = useMemo(() => getAllUsers(), []);
 
   const [search, setSearch] = useState('');
   const [methodFilter, setMethodFilter] = useState<TrainingMethod | 'all'>('all');
@@ -15,6 +17,8 @@ export default function CourseManagement() {
   const [statusFilter, setStatusFilter] = useState<Course['status'] | 'all'>('all');
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [qaCourseId, setQaCourseId] = useState<string | null>(null);
+  const [answerText, setAnswerText] = useState<Record<string, string>>({});
 
   const filtered = useMemo(() => {
     return courses.filter(c => {
@@ -26,6 +30,16 @@ export default function CourseManagement() {
     });
   }, [courses, search, methodFilter, categoryFilter, statusFilter]);
 
+  const qaQuestions = useMemo(() => {
+    if (!qaCourseId) return [];
+    return getQuestionsByCourse(qaCourseId);
+  }, [qaCourseId, refreshKey]);
+
+  const qaCourse = useMemo(() => {
+    if (!qaCourseId) return null;
+    return courses.find(c => c.id === qaCourseId);
+  }, [qaCourseId, courses]);
+
   const getCourseStats = (courseId: string) => {
     const es = enrollments.filter(e => e.courseId === courseId);
     const completed = es.filter(e => e.status === 'completed').length;
@@ -33,15 +47,29 @@ export default function CourseManagement() {
     return { total: es.length, completed, completionRate };
   };
 
+  const getQuestionCount = (courseId: string) => {
+    const qs = getQuestionsByCourse(courseId);
+    return { total: qs.length, pending: qs.filter(q => q.status === 'pending').length };
+  };
+
   const handleDelete = (id: string) => {
     if (deleteCourse(id)) {
       setToast({ type: 'success', message: '课程已删除' });
-      setTimeout(() => {
-        setToast(null);
-        window.location.reload();
-      }, 1200);
+      setRefreshKey(k => k + 1);
+      setTimeout(() => setToast(null), 1200);
     }
     setDeleteConfirm(null);
+  };
+
+  const handleAnswer = (questionId: string) => {
+    const answer = answerText[questionId]?.trim();
+    if (!answer) return;
+    const user = getCurrentUser()!;
+    answerQuestion(questionId, answer, user.id);
+    setAnswerText(prev => ({ ...prev, [questionId]: '' }));
+    setRefreshKey(k => k + 1);
+    setToast({ type: 'success', message: '✅ 回复成功' });
+    setTimeout(() => setToast(null), 1500);
   };
 
   return (
@@ -59,12 +87,98 @@ export default function CourseManagement() {
               <Trash2 className="w-7 h-7 text-red-600" />
             </div>
             <h3 className="text-xl font-bold text-gray-800 text-center mb-2">确认删除课程？</h3>
-            <p className="text-gray-500 text-center mb-6">
-              此操作不可撤销。删除后课程相关的报名记录和学习数据将被移除。
-            </p>
+            <p className="text-gray-500 text-center mb-6">此操作不可撤销。删除后课程相关的报名记录和学习数据将被移除。</p>
             <div className="flex gap-3">
               <button onClick={() => setDeleteConfirm(null)} className="flex-1 btn-secondary py-3">取消</button>
               <button onClick={() => handleDelete(deleteConfirm)} className="flex-1 btn-danger py-3">确认删除</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {qaCourseId && qaCourse && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setQaCourseId(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl animate-slide-up" onClick={e => e.stopPropagation()}>
+            <div className="p-5 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
+              <div>
+                <h3 className="font-bold text-lg text-gray-800 flex items-center gap-2">
+                  <MessageCircle className="w-5 h-5 text-primary-500" />
+                  章节问答管理
+                </h3>
+                <p className="text-sm text-gray-500 mt-1">{qaCourse.title} · 共 {qaQuestions.length} 个问题</p>
+              </div>
+              <button onClick={() => setQaCourseId(null)} className="p-2 hover:bg-gray-100 rounded-lg text-gray-500">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {qaQuestions.length === 0 ? (
+                <div className="text-center py-12 text-gray-400">
+                  <MessageCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                  <p>暂无学员提问</p>
+                </div>
+              ) : (
+                qaQuestions.map(q => {
+                  const chapter = qaCourse.chapters.find(c => c.id === q.chapterId);
+                  const asker = allUsers.find(u => u.id === q.userId);
+                  return (
+                    <div key={q.id} className={`border rounded-xl overflow-hidden ${q.status === 'pending' ? 'border-amber-200 bg-amber-50/30' : 'border-gray-100'}`}>
+                      <div className="p-4 flex items-start gap-3">
+                        <img src={asker?.avatar || q.userAvatar} alt="" className="w-9 h-9 rounded-full flex-shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium text-gray-800">{q.userName}</span>
+                              {chapter && (
+                                <span className="text-xs px-2 py-0.5 bg-blue-100 text-blue-700 rounded">第{chapter.order}章: {chapter.title}</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className={`text-xs px-2 py-0.5 rounded-full ${q.status === 'answered' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                                {q.status === 'answered' ? '✅ 已回复' : '⏳ 待回复'}
+                              </span>
+                              <span className="text-xs text-gray-400">{formatDateTime(q.createdAt)}</span>
+                            </div>
+                          </div>
+                          <p className="mt-2 text-gray-700 leading-relaxed">{q.question}</p>
+                        </div>
+                      </div>
+
+                      {q.answer && (
+                        <div className="px-4 pb-4 pt-2 ml-12 p-4 bg-green-50 border border-green-100 rounded-lg">
+                          <div className="flex items-center gap-2 text-sm text-green-700 mb-2">
+                            <CheckCircle className="w-4 h-4" />
+                            <span className="font-medium">{q.answeredBy} 回复于 {q.answeredAt ? formatDateTime(q.answeredAt) : ''}</span>
+                          </div>
+                          <p className="text-gray-700 leading-relaxed">{q.answer}</p>
+                        </div>
+                      )}
+
+                      {q.status === 'pending' && (
+                        <div className="px-4 pb-4 ml-12">
+                          <textarea
+                            value={answerText[q.id] || ''}
+                            onChange={e => setAnswerText(prev => ({ ...prev, [q.id]: e.target.value }))}
+                            placeholder="输入回复内容..."
+                            rows={3}
+                            className="input resize-y mb-2"
+                          />
+                          <div className="flex justify-end">
+                            <button
+                              onClick={() => handleAnswer(q.id)}
+                              disabled={!answerText[q.id]?.trim()}
+                              className="btn-primary flex items-center gap-2 disabled:opacity-50"
+                            >
+                              <Send className="w-4 h-4" /> 回复
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -117,6 +231,7 @@ export default function CourseManagement() {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {filtered.map(course => {
           const stats = getCourseStats(course.id);
+          const qStats = getQuestionCount(course.id);
           return (
             <div key={course.id} className="card overflow-hidden group hover:shadow-lg transition-all duration-300">
               <div className="relative h-36 overflow-hidden">
@@ -130,6 +245,14 @@ export default function CourseManagement() {
                   <span className={`badge ${STATUS_COLORS[course.status]}`}>{STATUS_LABELS[course.status]}</span>
                 </div>
                 <div className={`absolute top-3 right-3 badge ${CATEGORY_COLORS[course.category]}`}>{course.category}</div>
+                {qStats.pending > 0 && (
+                  <button
+                    onClick={() => setQaCourseId(course.id)}
+                    className="absolute bottom-3 right-3 badge bg-amber-500 text-white flex items-center gap-1 hover:bg-amber-600 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3 h-3" /> {qStats.pending}条待回复
+                  </button>
+                )}
                 <div className="absolute bottom-3 left-4 right-4">
                   <h3 className="text-white font-bold truncate">{course.title}</h3>
                 </div>
@@ -155,7 +278,12 @@ export default function CourseManagement() {
 
                 <div className="flex items-center justify-between text-xs text-gray-500 mb-4">
                   <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatDate(course.startDate)} 起</span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-2">
+                    {qStats.total > 0 && (
+                      <button onClick={() => setQaCourseId(course.id)} className="flex items-center gap-1 text-primary-600 hover:underline">
+                        <MessageCircle className="w-3 h-3" />问答 {qStats.pending > 0 ? `(${qStats.pending}待回复)` : `(${qStats.total})`}
+                      </button>
+                    )}
                     {course.needApproval ? <span className="text-amber-600">🔒 需审批</span> : <span className="text-green-600">✓ 免审批</span>}
                   </span>
                 </div>
@@ -164,6 +292,9 @@ export default function CourseManagement() {
                   <Link to={`/hr/courses/${course.id}/edit`} className="flex-1 btn-primary flex items-center justify-center gap-1 text-sm py-2">
                     <Edit2 className="w-4 h-4" /> 编辑
                   </Link>
+                  <button onClick={() => setQaCourseId(course.id)} className="btn-secondary flex items-center justify-center gap-1 text-sm py-2" title="查看问答">
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
                   <button onClick={() => setDeleteConfirm(course.id)} className="btn-secondary flex items-center justify-center gap-1 text-sm py-2 text-red-600 hover:bg-red-50 hover:border-red-200">
                     <Trash2 className="w-4 h-4" />
                   </button>

@@ -228,6 +228,23 @@ export function rejectEnrollmentByManager(enrollmentId: string, reason: string):
   return updated;
 }
 
+export function withdrawEnrollment(enrollmentId: string): boolean {
+  const enrollment = getEnrollmentById(enrollmentId);
+  if (!enrollment) return false;
+  if (enrollment.status !== 'approved') return false;
+  
+  const course = getCourseById(enrollment.courseId);
+  if (!course) return false;
+  
+  updateEnrollment(enrollmentId, { status: 'rejected', rejectedReason: '学员主动退课' });
+  
+  updateCourse(course.id, { currentParticipants: Math.max(0, course.currentParticipants - 1) });
+  
+  processWaitlistNext(course.id);
+  
+  return true;
+}
+
 export function getLearningProgress(): LearningProgress[] {
   return initStorage(STORAGE_KEYS.learningProgress, mockLearningProgress);
 }

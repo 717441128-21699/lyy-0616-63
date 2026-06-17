@@ -35,8 +35,11 @@ export default function TeamDashboard() {
     return result;
   }, [subordinates, searchTerm]);
 
-  const getEmployeeStats = (emp: User) => {
-    const enrollments = teamEnrollments.filter(e => e.userId === emp.id);
+  const getEmployeeStats = (emp: User, courseId?: string) => {
+    let enrollments = teamEnrollments.filter(e => e.userId === emp.id);
+    if (courseId && courseId !== 'all') {
+      enrollments = enrollments.filter(e => e.courseId === courseId);
+    }
     const completed = enrollments.filter(e => e.status === 'completed').length;
     const totalHours = enrollments
       .filter(e => e.status === 'completed')
@@ -44,11 +47,24 @@ export default function TeamDashboard() {
         const course = allCourses.find(c => c.id === e.courseId);
         return sum + (course?.hours || 0);
       }, 0);
-    const attempts = getAttemptsByUser(emp.id);
+
+    let attempts: QuizAttempt[] = [];
+    if (courseId && courseId !== 'all') {
+      const courseEnrollIds = enrollments.map(e => e.id);
+      attempts = getAttemptsByUser(emp.id).filter(a => courseEnrollIds.includes(a.enrollmentId));
+    } else {
+      attempts = getAttemptsByUser(emp.id);
+    }
     const avgScore = attempts.length > 0 
       ? Math.round(attempts.reduce((sum, a) => sum + a.score, 0) / attempts.length)
       : 0;
-    const certs = getCertificatesByUser(emp.id);
+
+    let certs: Certificate[] = [];
+    if (courseId && courseId !== 'all') {
+      certs = getCertificatesByUser(emp.id).filter(c => c.courseId === courseId);
+    } else {
+      certs = getCertificatesByUser(emp.id);
+    }
     
     return {
       totalEnrollments: enrollments.length,
@@ -64,19 +80,27 @@ export default function TeamDashboard() {
   };
 
   const teamStats = useMemo(() => {
-    const totalCourses = teamEnrollments.length;
-    const completed = teamEnrollments.filter(e => e.status === 'completed').length;
-    const inProgress = teamEnrollments.filter(e => e.status === 'approved').length;
-    const totalHours = teamEnrollments
+    const relevantEnrollments = selectedCourse === 'all' 
+      ? teamEnrollments 
+      : teamEnrollments.filter(e => e.courseId === selectedCourse);
+    const totalCourses = relevantEnrollments.length;
+    const completed = relevantEnrollments.filter(e => e.status === 'completed').length;
+    const inProgress = relevantEnrollments.filter(e => e.status === 'approved').length;
+    const totalHours = relevantEnrollments
       .filter(e => e.status === 'completed')
       .reduce((sum, e) => {
         const course = allCourses.find(c => c.id === e.courseId);
         return sum + (course?.hours || 0);
       }, 0);
-    const certCount = subordinates.reduce((sum, emp) => sum + getCertificatesByUser(emp.id).length, 0);
+    const certCount = subordinates.reduce((sum, emp) => {
+      if (selectedCourse === 'all') {
+        return sum + getCertificatesByUser(emp.id).length;
+      }
+      return sum + getCertificatesByUser(emp.id).filter(c => c.courseId === selectedCourse).length;
+    }, 0);
     
     return { totalCourses, completed, inProgress, totalHours, certCount };
-  }, [teamEnrollments, allCourses, subordinates]);
+  }, [teamEnrollments, allCourses, subordinates, selectedCourse]);
 
   const employeeCourses = useMemo(() => {
     if (selectedCourse === 'all') return new Set(teamEnrollments.map(e => e.courseId));
@@ -171,7 +195,7 @@ export default function TeamDashboard() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredSubordinates.map(emp => {
-                const stats = getEmployeeStats(emp);
+                const stats = getEmployeeStats(emp, selectedCourse);
                 const completionRate = stats.totalEnrollments > 0 
                   ? Math.round((stats.completed / stats.totalEnrollments) * 100) 
                   : 0;
@@ -263,7 +287,7 @@ export default function TeamDashboard() {
 
             <div className="p-5 space-y-6">
               {(() => {
-                const stats = getEmployeeStats(selectedEmployee);
+                const stats = getEmployeeStats(selectedEmployee, selectedCourse);
                 const annualStats = getUserAnnualStats(selectedEmployee.id, new Date().getFullYear());
                 
                 return (

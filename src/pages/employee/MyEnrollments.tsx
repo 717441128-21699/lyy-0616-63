@@ -1,8 +1,8 @@
 import { useMemo, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getCurrentUser, getAllEnrollments, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers, getWaitlistByUser, removeFromWaitlist, enrollFromWaitlist } from '../../data/store';
+import { getCurrentUser, getAllEnrollments, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers, getWaitlistByUser, removeFromWaitlist, enrollFromWaitlist, withdrawEnrollment } from '../../data/store';
 import { ENROLLMENT_STATUS_LABELS, ENROLLMENT_STATUS_COLORS, METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, STATUS_LABELS, STATUS_COLORS, formatDate, formatDateTime } from '../../utils/constants';
-import { BookOpen, Calendar, Clock, Users, CheckCircle, XCircle, ChevronRight, MapPin, ListOrdered, X, Bell } from 'lucide-react';
+import { BookOpen, Calendar, Clock, Users, CheckCircle, XCircle, ChevronRight, MapPin, ListOrdered, X, Bell, LogOut, AlertTriangle } from 'lucide-react';
 import type { Enrollment, User, WaitlistEntry } from '../../types';
 
 export default function MyEnrollments() {
@@ -61,6 +61,32 @@ export default function MyEnrollments() {
       rejectEnrollmentByManager(id, reason);
       setActionToast('❌ 已拒绝报名，员工端已同步更新');
       refresh();
+      setTimeout(() => { setActionToast(null); }, 2000);
+    }
+  };
+
+  const handleWithdraw = (id: string) => {
+    if (confirm('确定要退课吗？退课后名额将释放给候补学员。')) {
+      const result = withdrawEnrollment(id);
+      if (result) {
+        setActionToast('✅ 已成功退课，名额已释放');
+        refresh();
+        setTimeout(() => { setActionToast(null); }, 2000);
+      } else {
+        setActionToast('❌ 退课失败');
+        setTimeout(() => { setActionToast(null); }, 2000);
+      }
+    }
+  };
+
+  const handleConfirmWaitlist = (entryId: string) => {
+    const result = enrollFromWaitlist(entryId);
+    if (result) {
+      setActionToast('✅ 候补报名成功！课程人数已同步更新');
+      refresh();
+      setTimeout(() => { setActionToast(null); }, 2000);
+    } else {
+      setActionToast('❌ 报名失败，名额可能已满');
       setTimeout(() => { setActionToast(null); }, 2000);
     }
   };
@@ -141,52 +167,66 @@ export default function MyEnrollments() {
       {myWaitlist.length > 0 && (
         <div className="card p-6 border-l-4 border-l-orange-400">
           <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-            <span className="text-2xl">⏳</span> 我的候补名单 ({myWaitlist.filter(w => w.status === 'waiting').length})
+            <span className="text-2xl">⏳</span> 候补名单 ({myWaitlist.filter(w => w.status === 'waiting' || w.status === 'offered').length})
           </h3>
           <div className="space-y-3">
-            {myWaitlist.filter(w => w.status === 'waiting').map(entry => {
+            {myWaitlist.filter(w => w.status === 'waiting' || w.status === 'offered').map(entry => {
               const course = getCourse(entry.courseId);
               return (
-                <div key={entry.id} className="p-4 bg-orange-50 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                <div key={entry.id} className={`p-4 rounded-xl flex flex-wrap items-center justify-between gap-4 ${entry.status === 'offered' ? 'bg-green-50 border-2 border-green-300 ring-2 ring-green-200' : 'bg-orange-50'}`}>
                   <div className="flex items-center gap-4 min-w-0 flex-1">
-                    <div className="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                      <ListOrdered className="w-6 h-6 text-orange-600" />
+                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 ${entry.status === 'offered' ? 'bg-green-200' : 'bg-orange-100'}`}>
+                      {entry.status === 'offered' ? <Bell className="w-6 h-6 text-green-600" /> : <ListOrdered className="w-6 h-6 text-orange-600" />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-gray-800 truncate">{course?.title}</div>
-                      <div className="text-sm text-gray-500 mt-0.5">
-                        当前排第 <span className="font-bold text-orange-600">{entry.position}</span> 位 · 加入于 {formatDate(entry.createdAt)}
+                      <div className="text-sm mt-0.5">
+                        {entry.status === 'offered' ? (
+                          <span className="text-green-700 font-bold">🎉 有名额了！请在下方确认报名或放弃</span>
+                        ) : (
+                          <span className="text-gray-500">当前排第 <span className="font-bold text-orange-600">{entry.position}</span> 位 · 加入于 {formatDate(entry.createdAt)}</span>
+                        )}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {entry.status === 'offered' && (
+                      <>
+                        <button
+                          onClick={() => handleConfirmWaitlist(entry.id)}
+                          className="btn-success flex items-center gap-1.5 font-bold"
+                        >
+                          <CheckCircle className="w-4 h-4" /> 确认报名
+                        </button>
+                        <button
+                          onClick={() => {
+                            removeFromWaitlist(entry.id);
+                            setActionToast('已放弃候补名额');
+                            refresh();
+                            setTimeout(() => setActionToast(null), 1500);
+                          }}
+                          className="btn-danger flex items-center gap-1.5"
+                        >
+                          <XCircle className="w-4 h-4" /> 放弃名额
+                        </button>
+                      </>
+                    )}
+                    {entry.status === 'waiting' && (
                       <button
                         onClick={() => {
-                          enrollFromWaitlist(entry.id);
-                          setActionToast('✅ 候补成功，已自动报名！');
-                          refresh();
-                          setTimeout(() => setActionToast(null), 2000);
+                          if (confirm('确定要退出候补吗？')) {
+                            removeFromWaitlist(entry.id);
+                            setActionToast('已退出候补名单');
+                            refresh();
+                            setTimeout(() => setActionToast(null), 1500);
+                          }
                         }}
-                        className="btn-success flex items-center gap-1"
+                        className="p-2 hover:bg-red-100 text-red-500 rounded-lg"
+                        title="退出候补"
                       >
-                        <Bell className="w-4 h-4" /> 确认报名
+                        <X className="w-4 h-4" />
                       </button>
                     )}
-                    <button
-                      onClick={() => {
-                        if (confirm('确定要退出候补吗？')) {
-                          removeFromWaitlist(entry.id);
-                          setActionToast('已退出候补名单');
-                          refresh();
-                          setTimeout(() => setActionToast(null), 1500);
-                        }
-                      }}
-                      className="p-2 hover:bg-red-100 text-red-500 rounded-lg"
-                      title="退出候补"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
               );
@@ -286,6 +326,14 @@ export default function MyEnrollments() {
                         )}
                         {e.status === 'completed' && (
                           <Link to={`/my-certificates`} className="btn-secondary text-xs py-1.5 px-3">查看证书</Link>
+                        )}
+                        {e.status === 'approved' && e.userId === user.id && (
+                          <button
+                            onClick={() => handleWithdraw(e.id)}
+                            className="btn-secondary text-xs py-1.5 px-3 text-red-600 hover:bg-red-50 hover:border-red-200 flex items-center gap-1"
+                          >
+                            <LogOut className="w-3 h-3" /> 退课
+                          </button>
                         )}
                         <Link to={`/courses/${course.id}`} className="btn-secondary text-xs py-1.5 px-3">课程详情</Link>
                       </div>
