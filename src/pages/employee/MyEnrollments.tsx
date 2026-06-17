@@ -1,0 +1,229 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { getCurrentUser, getEnrollmentsByUserId, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers } from '../../data/store';
+import { ENROLLMENT_STATUS_LABELS, ENROLLMENT_STATUS_COLORS, METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, STATUS_LABELS, STATUS_COLORS, formatDate, formatDateTime } from '../../utils/constants';
+import { BookOpen, Calendar, Clock, Users, CheckCircle, XCircle, ChevronRight, MapPin } from 'lucide-react';
+import { useState } from 'react';
+import type { Enrollment, User } from '../../types';
+
+export default function MyEnrollments() {
+  const user = getCurrentUser()!;
+  const courses = getAllCourses();
+  const enrollments = getEnrollmentsByUserId(user.id);
+
+  const [filter, setFilter] = useState<'all' | Enrollment['status']>('all');
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const isManager = user.role === 'manager';
+  const allUsers = useMemo<User[]>(() => getAllUsers(), []);
+  const subordinates = isManager ? allUsers.filter((u) => u.managerId === user.id) : [];
+  const subordinateIds = subordinates.map((u) => u.id);
+
+  const pendingApprovals = isManager
+    ? enrollments.filter(e => subordinateIds.includes(e.userId) && e.managerApprovalStatus === 'pending')
+    : [];
+
+  const filtered = enrollments.filter(e => {
+    if (!isManager && e.userId !== user.id) return false;
+    if (isManager && e.userId !== user.id && !subordinateIds.includes(e.userId)) return false;
+    if (filter !== 'all' && e.status !== filter) return false;
+    return true;
+  });
+
+  const getCourse = (id: string) => courses.find(c => c.id === id);
+
+  const handleApprove = (id: string) => {
+    approveEnrollmentByManager(id);
+    setActionToast('✅ 已批准报名');
+    setTimeout(() => { setActionToast(null); window.location.reload(); }, 1200);
+  };
+
+  const handleReject = (id: string) => {
+    const reason = prompt('请输入拒绝原因：');
+    if (reason) {
+      rejectEnrollmentByManager(id, reason);
+      setActionToast('❌ 已拒绝报名');
+      setTimeout(() => { setActionToast(null); window.location.reload(); }, 1200);
+    }
+  };
+
+  const stats = {
+    total: enrollments.filter(e => e.userId === user.id).length,
+    approved: enrollments.filter(e => e.userId === user.id && e.status === 'approved').length,
+    pending: enrollments.filter(e => e.userId === user.id && e.status === 'pending').length,
+    completed: enrollments.filter(e => e.userId === user.id && e.status === 'completed').length,
+  };
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {actionToast && (
+        <div className="fixed top-20 right-4 z-50 px-5 py-3 bg-green-500 text-white rounded-xl shadow-lg animate-slide-up">
+          {actionToast}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="card p-5 bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-100">
+          <div className="text-sm text-blue-600 mb-1">全部报名</div>
+          <div className="text-3xl font-bold text-blue-700">{stats.total}</div>
+        </div>
+        <div className="card p-5 bg-gradient-to-br from-yellow-50 to-amber-50 border-yellow-100">
+          <div className="text-sm text-amber-600 mb-1">待审批</div>
+          <div className="text-3xl font-bold text-amber-700">{stats.pending}</div>
+        </div>
+        <div className="card p-5 bg-gradient-to-br from-green-50 to-emerald-50 border-green-100">
+          <div className="text-sm text-green-600 mb-1">学习中</div>
+          <div className="text-3xl font-bold text-green-700">{stats.approved}</div>
+        </div>
+        <div className="card p-5 bg-gradient-to-br from-purple-50 to-pink-50 border-purple-100">
+          <div className="text-sm text-purple-600 mb-1">已完成</div>
+          <div className="text-3xl font-bold text-purple-700">{stats.completed}</div>
+        </div>
+      </div>
+
+      {isManager && pendingApprovals.length > 0 && (
+        <div className="card p-6 border-l-4 border-l-amber-400">
+          <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
+            <span className="text-2xl">📋</span> 待您审批的报名申请 ({pendingApprovals.length})
+          </h3>
+          <div className="space-y-3">
+            {pendingApprovals.map(e => {
+              const course = getCourse(e.courseId);
+              const applicant = allUsers.find((u: any) => u.id === e.userId);
+              return (
+                <div key={e.id} className="p-4 bg-amber-50 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    <span className="text-3xl flex-shrink-0">{applicant?.avatar}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-gray-800 truncate">{applicant?.name} 申请报名「{course?.title}」</div>
+                      <div className="text-sm text-gray-500 mt-0.5">
+                        {applicant?.department} · {applicant?.position} · 申请于 {formatDateTime(e.appliedAt)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleReject(e.id)} className="btn-danger flex items-center gap-1">
+                      <XCircle className="w-4 h-4" /> 拒绝
+                    </button>
+                    <button onClick={() => handleApprove(e.id)} className="btn-success flex items-center gap-1">
+                      <CheckCircle className="w-4 h-4" /> 批准
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <div className="p-5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-bold text-gray-800 flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-primary-500" />
+            {isManager ? '团队报名记录' : '我的报名记录'}
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {(['all', 'pending', 'approved', 'completed', 'rejected'] as const).map(f => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${filter === f ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+              >
+                {f === 'all' ? '全部' : ENROLLMENT_STATUS_LABELS[f]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="divide-y divide-gray-50">
+          {filtered.length === 0 ? (
+            <div className="p-16 text-center">
+              <div className="text-6xl mb-4">📭</div>
+              <p className="text-gray-500">暂无报名记录</p>
+              <Link to="/" className="btn-primary mt-4 inline-flex items-center gap-2">
+                去浏览课程 <ChevronRight className="w-4 h-4" />
+              </Link>
+            </div>
+          ) : (
+            filtered.map(e => {
+              const course = getCourse(e.courseId);
+              const applicant = allUsers.find((u: any) => u.id === e.userId);
+              const progress = getProgressByEnrollment(e.id);
+              const totalChapters = course?.chapters.length || 0;
+              const completedChapters = progress.filter(p => p.completed).length;
+              const progressPercent = totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
+
+              if (!course) return null;
+
+              return (
+                <div key={e.id} className="p-5 hover:bg-gray-50 transition-colors">
+                  <div className="flex flex-col md:flex-row gap-4 md:items-center">
+                    <img src={course.coverImage} alt="" className="w-full md:w-32 h-20 md:h-20 object-cover rounded-lg flex-shrink-0" />
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <h4 className="font-semibold text-gray-800 truncate">{course.title}</h4>
+                        {isManager && e.userId !== user.id && (
+                          <span className="text-xs text-gray-500">— {applicant?.avatar} {applicant?.name}</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
+                        <span className={`badge ${METHOD_COLORS[course.method]} flex items-center gap-1`}>
+                          <span>{METHOD_ICONS[course.method]}</span>
+                          {METHOD_LABELS[course.method]}
+                        </span>
+                        <span className={`badge ${STATUS_COLORS[course.status]}`}>{STATUS_LABELS[course.status]}</span>
+                        <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatDate(course.startDate)}</span>
+                        <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{course.hours} 学时</span>
+                        {course.location && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{course.location}</span>}
+                      </div>
+
+                      {(e.status === 'approved' || e.status === 'completed') && course.method === 'online' && totalChapters > 0 && (
+                        <div className="mt-3">
+                          <div className="flex justify-between text-xs text-gray-500 mb-1">
+                            <span>学习进度</span>
+                            <span className="font-medium">{completedChapters}/{totalChapters} · {progressPercent}%</span>
+                          </div>
+                          <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${progressPercent === 100 ? 'bg-green-500' : 'bg-primary-500'}`}
+                              style={{ width: `${progressPercent}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <span className={`badge px-3 py-1.5 ${ENROLLMENT_STATUS_COLORS[e.status]}`}>
+                        {ENROLLMENT_STATUS_LABELS[e.status]}
+                      </span>
+                      <div className="flex flex-col gap-1.5">
+                        {e.status === 'approved' && course.method === 'online' && (
+                          <Link to={`/learning/${e.id}`} className="btn-primary text-xs py-1.5 px-3">继续学习</Link>
+                        )}
+                        {e.status === 'approved' && course.method === 'offline' && (
+                          <Link to={`/signin/${course.id}`} className="btn-success text-xs py-1.5 px-3">线下签到</Link>
+                        )}
+                        {e.status === 'completed' && (
+                          <Link to={`/my-certificates`} className="btn-secondary text-xs py-1.5 px-3">查看证书</Link>
+                        )}
+                        <Link to={`/courses/${course.id}`} className="btn-secondary text-xs py-1.5 px-3">课程详情</Link>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xs text-gray-400 flex flex-wrap gap-4">
+                    <span>申请时间：{formatDateTime(e.appliedAt)}</span>
+                    {e.approvedAt && <span>通过时间：{formatDateTime(e.approvedAt)}</span>}
+                    {e.completedAt && <span>完成时间：{formatDateTime(e.completedAt)}</span>}
+                    {e.rejectedReason && <span className="text-red-500">拒绝原因：{e.rejectedReason}</span>}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
