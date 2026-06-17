@@ -634,6 +634,11 @@ export function getUserWaitlistPosition(courseId: string, userId: string): numbe
   return entry ? entry.position : null;
 }
 
+export function getUserWaitlistEntry(courseId: string, userId: string): WaitlistEntry | null {
+  const list = getWaitlistByCourse(courseId);
+  return list.find(e => e.userId === userId && (e.status === 'waiting' || e.status === 'offered')) || null;
+}
+
 export function addToWaitlist(courseId: string, userId: string): WaitlistEntry {
   const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
   const user = getUserById(userId);
@@ -661,9 +666,12 @@ export function removeFromWaitlist(entryId: string): boolean {
   const entry = list.find(e => e.id === entryId);
   if (!entry) return false;
   
+  const wasOffered = entry.status === 'offered';
+  const courseId = entry.courseId;
+  
   const filtered = list.filter(e => e.id !== entryId);
   
-  const remaining = filtered.filter(e => e.courseId === entry.courseId && e.status === 'waiting')
+  const remaining = filtered.filter(e => e.courseId === courseId && e.status === 'waiting')
     .sort((a, b) => a.position - b.position);
   remaining.forEach((e, i) => {
     const idx = filtered.findIndex(f => f.id === e.id);
@@ -671,6 +679,11 @@ export function removeFromWaitlist(entryId: string): boolean {
   });
   
   saveToStorage(STORAGE_KEYS.waitlist, filtered);
+  
+  if (wasOffered) {
+    processWaitlistNext(courseId);
+  }
+  
   return true;
 }
 

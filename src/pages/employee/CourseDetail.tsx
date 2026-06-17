@@ -1,8 +1,8 @@
 import { useState, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getCourseById, getCurrentUser, getEnrollmentsByUserId, createEnrollment, getProgressByEnrollment, getUserWaitlistPosition, addToWaitlist, removeFromWaitlist, getWaitlistByUser } from '../../data/store';
+import { getCourseById, getCurrentUser, getEnrollmentsByUserId, createEnrollment, getProgressByEnrollment, getUserWaitlistPosition, addToWaitlist, removeFromWaitlist, getWaitlistByUser, getUserWaitlistEntry } from '../../data/store';
 import { METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, CATEGORY_COLORS, STATUS_LABELS, STATUS_COLORS, formatDate, formatMinutes, formatDateTime } from '../../utils/constants';
-import { ArrowLeft, Calendar, Clock, Users, MapPin, Play, FileText, CheckCircle, XCircle, BookOpen, ExternalLink, ListOrdered, X } from 'lucide-react';
+import { ArrowLeft, Calendar, Clock, Users, MapPin, Play, FileText, CheckCircle, XCircle, BookOpen, ExternalLink, ListOrdered, X, Bell } from 'lucide-react';
 
 export default function CourseDetail() {
   const { id } = useParams<{ id: string }>();
@@ -14,6 +14,7 @@ export default function CourseDetail() {
   const myEnrollments = useMemo(() => getEnrollmentsByUserId(user.id), [user.id, refreshKey]);
   const myEnrollment = myEnrollments.find(e => e.courseId === course?.id);
   const waitlistPosition = useMemo(() => course ? getUserWaitlistPosition(course.id, user.id) : null, [course, user.id, refreshKey]);
+  const myWaitlistEntry = useMemo(() => course ? getUserWaitlistEntry(course.id, user.id) : null, [course, user.id, refreshKey]);
   const myWaitlist = useMemo(() => getWaitlistByUser(user.id), [user.id, refreshKey]);
 
   const myProgress = myEnrollment ? getProgressByEnrollment(myEnrollment.id) : [];
@@ -40,6 +41,9 @@ export default function CourseDetail() {
   const deadlinePassed = new Date() > new Date(course.enrollmentDeadline);
 
   const handleEnroll = () => {
+    if (myWaitlistEntry && myWaitlistEntry.status === 'offered') {
+      removeFromWaitlist(myWaitlistEntry.id);
+    }
     const result = createEnrollment(course.id, user.id);
     if ('error' in result) {
       setToast({ type: 'error', message: result.error });
@@ -64,10 +68,10 @@ export default function CourseDetail() {
   const handleLeaveWaitlist = () => {
     if (!course) return;
     const entries = getWaitlistByUser(user.id);
-    const entry = entries.find(e => e.courseId === course.id && e.status === 'waiting');
+    const entry = entries.find(e => e.courseId === course.id && (e.status === 'waiting' || e.status === 'offered'));
     if (entry) {
       removeFromWaitlist(entry.id);
-      setToast({ type: 'success', message: '已退出候补名单' });
+      setToast({ type: 'success', message: entry.status === 'offered' ? '已放弃候补名额' : '已退出候补名单' });
       refresh();
       setTimeout(() => setToast(null), 2000);
     }
@@ -277,7 +281,7 @@ export default function CourseDetail() {
           <div className="mt-8 pt-6 border-t border-gray-100">
             {!myEnrollment ? (
               <div className="space-y-3">
-                {isFull && !waitlistPosition && !deadlinePassed && (
+                {isFull && !myWaitlistEntry && !deadlinePassed && (
                   <button
                     onClick={handleJoinWaitlist}
                     className="w-full md:w-auto px-8 py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-xl hover:from-amber-600 hover:to-orange-600 transition-all font-semibold text-base shadow-lg shadow-amber-500/30 flex items-center gap-2"
@@ -287,14 +291,14 @@ export default function CourseDetail() {
                   </button>
                 )}
                 
-                {waitlistPosition && (
+                {myWaitlistEntry && myWaitlistEntry.status === 'waiting' && (
                   <div className="inline-flex items-center gap-3 px-6 py-3 bg-amber-50 border border-amber-200 rounded-xl">
                     <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center flex-shrink-0">
                       <ListOrdered className="w-5 h-5 text-amber-600" />
                     </div>
                     <div>
                       <div className="font-semibold text-amber-800">候补排队中</div>
-                      <div className="text-sm text-amber-600">当前排第 <strong>{waitlistPosition}</strong> 位，有名额会自动递补</div>
+                      <div className="text-sm text-amber-600">当前排第 <strong>{myWaitlistEntry.position}</strong> 位，有名额会自动递补</div>
                     </div>
                     <button onClick={handleLeaveWaitlist} className="p-2 hover:bg-amber-200 rounded-lg text-amber-700" title="退出候补">
                       <X className="w-4 h-4" />
@@ -302,7 +306,35 @@ export default function CourseDetail() {
                   </div>
                 )}
 
-                {(!isFull || waitlistPosition) && (
+                {myWaitlistEntry && myWaitlistEntry.status === 'offered' && (
+                  <div className="w-full md:w-auto p-5 bg-green-50 border-2 border-green-400 rounded-xl ring-2 ring-green-200">
+                    <div className="flex items-start gap-4">
+                      <div className="w-12 h-12 bg-green-200 rounded-xl flex items-center justify-center flex-shrink-0">
+                        <Bell className="w-6 h-6 text-green-600" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold text-green-800 text-lg">🎉 有名额了！</div>
+                        <div className="text-sm text-green-700 mt-0.5">您已获得报名资格，请尽快确认</div>
+                      </div>
+                    </div>
+                    <div className="flex gap-3 mt-4">
+                      <button
+                        onClick={handleEnroll}
+                        className="btn-success flex items-center gap-2 font-bold"
+                      >
+                        <CheckCircle className="w-4 h-4" /> 确认报名
+                      </button>
+                      <button
+                        onClick={handleLeaveWaitlist}
+                        className="btn-danger flex items-center gap-2"
+                      >
+                        <XCircle className="w-4 h-4" /> 放弃名额
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(!isFull || waitlistPosition) && !myWaitlistEntry && (
                   <button
                     onClick={handleEnroll}
                     disabled={isFull || deadlinePassed || course.status === 'ended'}
