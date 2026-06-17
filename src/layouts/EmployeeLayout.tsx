@@ -2,7 +2,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { setCurrentUserId } from '../data/store';
 import type { User } from '../types';
-import { CalendarDays, BookOpen, Award, BarChart3, Clock, LogOut, Menu, X, User as UserIcon, GraduationCap } from 'lucide-react';
+import { CalendarDays, BookOpen, Award, BarChart3, Clock, LogOut, Menu, X, User as UserIcon, GraduationCap, Users } from 'lucide-react';
 
 interface Props {
   user: User;
@@ -21,10 +21,11 @@ export default function EmployeeLayout({ user, onLogout }: Props) {
   };
 
   const navItems = [
-    { path: '/', label: '培训日历', icon: CalendarDays },
-    { path: '/my-enrollments', label: '我的报名', icon: BookOpen },
-    { path: '/my-records', label: '学习记录', icon: BarChart3 },
-    { path: '/my-certificates', label: '我的证书', icon: Award },
+    { path: '/', label: '培训日历', icon: CalendarDays, roles: ['employee', 'manager'] },
+    { path: '/my-enrollments', label: '我的报名', icon: BookOpen, roles: ['employee', 'manager'] },
+    { path: '/team-dashboard', label: '团队学习', icon: Users, roles: ['manager'] },
+    { path: '/my-records', label: '学习记录', icon: BarChart3, roles: ['employee', 'manager'] },
+    { path: '/my-certificates', label: '我的证书', icon: Award, roles: ['employee', 'manager'] },
   ];
 
   const isActive = (path: string) => {
@@ -46,7 +47,7 @@ export default function EmployeeLayout({ user, onLogout }: Props) {
         </div>
 
         <nav className="flex-1 p-4 space-y-1">
-          {navItems.map(item => {
+          {navItems.filter(item => item.roles.includes(user.role)).map(item => {
             const Icon = item.icon;
             const active = isActive(item.path);
             return (

@@ -1,9 +1,9 @@
 import { useMemo, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getCurrentUser, getAllEnrollments, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers } from '../../data/store';
+import { getCurrentUser, getAllEnrollments, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers, getWaitlistByUser, removeFromWaitlist, enrollFromWaitlist } from '../../data/store';
 import { ENROLLMENT_STATUS_LABELS, ENROLLMENT_STATUS_COLORS, METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, STATUS_LABELS, STATUS_COLORS, formatDate, formatDateTime } from '../../utils/constants';
-import { BookOpen, Calendar, Clock, Users, CheckCircle, XCircle, ChevronRight, MapPin } from 'lucide-react';
-import type { Enrollment, User } from '../../types';
+import { BookOpen, Calendar, Clock, Users, CheckCircle, XCircle, ChevronRight, MapPin, ListOrdered, X, Bell } from 'lucide-react';
+import type { Enrollment, User, WaitlistEntry } from '../../types';
 
 export default function MyEnrollments() {
   const user = getCurrentUser()!;
@@ -12,6 +12,7 @@ export default function MyEnrollments() {
   const courses = useMemo(() => getAllCourses(), [refreshKey]);
   const allEnrollments = useMemo(() => getAllEnrollments(), [refreshKey]);
   const allUsers = useMemo<User[]>(() => getAllUsers(), []);
+  const myWaitlist = useMemo(() => getWaitlistByUser(user.id), [refreshKey, user.id]);
   
   const isManager = user.role === 'manager';
   const subordinates = isManager ? allUsers.filter((u) => u.managerId === user.id) : [];
@@ -79,7 +80,7 @@ export default function MyEnrollments() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="card p-5 bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-100">
           <div className="text-sm text-blue-600 mb-1">全部报名</div>
           <div className="text-3xl font-bold text-blue-700">{stats.total}</div>
@@ -95,6 +96,10 @@ export default function MyEnrollments() {
         <div className="card p-5 bg-gradient-to-br from-purple-50 to-pink-50 border-purple-100">
           <div className="text-sm text-purple-600 mb-1">已完成</div>
           <div className="text-3xl font-bold text-purple-700">{stats.completed}</div>
+        </div>
+        <div className="card p-5 bg-gradient-to-br from-orange-50 to-red-50 border-orange-100">
+          <div className="text-sm text-orange-600 mb-1 flex items-center gap-1"><ListOrdered className="w-3.5 h-3.5" />候补中</div>
+          <div className="text-3xl font-bold text-orange-700">{myWaitlist.filter(w => w.status === 'waiting').length}</div>
         </div>
       </div>
 
@@ -124,6 +129,63 @@ export default function MyEnrollments() {
                     </button>
                     <button onClick={() => handleApprove(e.id)} className="btn-success flex items-center gap-1">
                       <CheckCircle className="w-4 h-4" /> 批准
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {myWaitlist.length > 0 && (
+        <div className="card p-6 border-l-4 border-l-orange-400">
+          <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
+            <span className="text-2xl">⏳</span> 我的候补名单 ({myWaitlist.filter(w => w.status === 'waiting').length})
+          </h3>
+          <div className="space-y-3">
+            {myWaitlist.filter(w => w.status === 'waiting').map(entry => {
+              const course = getCourse(entry.courseId);
+              return (
+                <div key={entry.id} className="p-4 bg-orange-50 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    <div className="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center flex-shrink-0">
+                      <ListOrdered className="w-6 h-6 text-orange-600" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-gray-800 truncate">{course?.title}</div>
+                      <div className="text-sm text-gray-500 mt-0.5">
+                        当前排第 <span className="font-bold text-orange-600">{entry.position}</span> 位 · 加入于 {formatDate(entry.createdAt)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {entry.status === 'offered' && (
+                      <button
+                        onClick={() => {
+                          enrollFromWaitlist(entry.id);
+                          setActionToast('✅ 候补成功，已自动报名！');
+                          refresh();
+                          setTimeout(() => setActionToast(null), 2000);
+                        }}
+                        className="btn-success flex items-center gap-1"
+                      >
+                        <Bell className="w-4 h-4" /> 确认报名
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        if (confirm('确定要退出候补吗？')) {
+                          removeFromWaitlist(entry.id);
+                          setActionToast('已退出候补名单');
+                          refresh();
+                          setTimeout(() => setActionToast(null), 1500);
+                        }
+                      }}
+                      className="p-2 hover:bg-red-100 text-red-500 rounded-lg"
+                      title="退出候补"
+                    >
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

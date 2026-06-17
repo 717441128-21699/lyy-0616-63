@@ -1,17 +1,30 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getCourseById, getCurrentUser, getEnrollmentsByUserId, createEnrollment, getProgressByEnrollment } from '../../data/store';
-import { METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, CATEGORY_COLORS, STATUS_LABELS, STATUS_COLORS, formatDate, formatMinutes } from '../../utils/constants';
-import { ArrowLeft, Calendar, Clock, Users, MapPin, Play, FileText, CheckCircle, XCircle, BookOpen, ExternalLink } from 'lucide-react';
+import { getCourseById, getCurrentUser, getEnrollmentsByUserId, createEnrollment, getProgressByEnrollment, getUserWaitlistPosition, addToWaitlist, removeFromWaitlist, getWaitlistByUser } from '../../data/store';
+import { METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, CATEGORY_COLORS, STATUS_LABELS, STATUS_COLORS, formatDate, formatMinutes, formatDateTime } from '../../utils/constants';
+import { ArrowLeft, Calendar, Clock, Users, MapPin, Play, FileText, CheckCircle, XCircle, BookOpen, ExternalLink, ListOrdered, X } from 'lucide-react';
 
 export default function CourseDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const course = getCourseById(id!);
   const user = getCurrentUser()!;
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const course = useMemo(() => getCourseById(id!), [id, refreshKey]);
+  const myEnrollments = useMemo(() => getEnrollmentsByUserId(user.id), [user.id, refreshKey]);
+  const myEnrollment = myEnrollments.find(e => e.courseId === course?.id);
+  const waitlistPosition = useMemo(() => course ? getUserWaitlistPosition(course.id, user.id) : null, [course, user.id, refreshKey]);
+  const myWaitlist = useMemo(() => getWaitlistByUser(user.id), [user.id, refreshKey]);
+
+  const myProgress = myEnrollment ? getProgressByEnrollment(myEnrollment.id) : [];
+  const totalChapters = course?.chapters.length || 0;
+  const completedChapters = myProgress.filter(p => p.completed).length;
+  const progressPercent = totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
 
   const [tab, setTab] = useState<'info' | 'chapters'>('info');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const refresh = () => setRefreshKey(k => k + 1);
 
   if (!course) {
     return (
@@ -23,13 +36,6 @@ export default function CourseDetail() {
     );
   }
 
-  const myEnrollments = getEnrollmentsByUserId(user.id);
-  const myEnrollment = myEnrollments.find(e => e.courseId === course.id);
-  const myProgress = myEnrollment ? getProgressByEnrollment(myEnrollment.id) : [];
-  const totalChapters = course.chapters.length;
-  const completedChapters = myProgress.filter(p => p.completed).length;
-  const progressPercent = totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
-
   const isFull = course.currentParticipants >= course.maxParticipants;
   const deadlinePassed = new Date() > new Date(course.enrollmentDeadline);
 
@@ -39,9 +45,32 @@ export default function CourseDetail() {
       setToast({ type: 'error', message: result.error });
     } else {
       setToast({ type: 'success', message: result.status === 'pending' ? '报名申请已提交，等待主管审批' : '报名成功！开始您的学习之旅吧' });
-      setTimeout(() => window.location.reload(), 1500);
+      setTimeout(() => {
+        refresh();
+        setToast(null);
+      }, 1500);
     }
     setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleJoinWaitlist = () => {
+    if (!course) return;
+    const entry = addToWaitlist(course.id, user.id);
+    setToast({ type: 'success', message: `✅ 已加入候补名单，当前第 ${entry.position} 位，有名额会自动通知` });
+    refresh();
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const handleLeaveWaitlist = () => {
+    if (!course) return;
+    const entries = getWaitlistByUser(user.id);
+    const entry = entries.find(e => e.courseId === course.id && e.status === 'waiting');
+    if (entry) {
+      removeFromWaitlist(entry.id);
+      setToast({ type: 'success', message: '已退出候补名单' });
+      refresh();
+      setTimeout(() => setToast(null), 2000);
+    }
   };
 
   return (
@@ -247,13 +276,42 @@ export default function CourseDetail() {
 
           <div className="mt-8 pt-6 border-t border-gray-100">
             {!myEnrollment ? (
-              <button
-                onClick={handleEnroll}
-                disabled={isFull || deadlinePassed || course.status === 'ended'}
-                className="w-full md:w-auto px-8 py-3.5 bg-gradient-to-r from-primary-600 to-indigo-600 text-white rounded-xl hover:from-primary-700 hover:to-indigo-700 transition-all font-semibold text-base shadow-lg shadow-primary-600/30 disabled:from-gray-300 disabled:to-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
-              >
-                {isFull ? '名额已满，无法报名' : deadlinePassed ? '报名已截止' : course.needApproval ? '提交报名申请（需审批）' : '立即报名学习'}
-              </button>
+              <div className="space-y-3">
+                {isFull && !waitlistPosition && !deadlinePassed && (
+                  <button
+                    onClick={handleJoinWaitlist}
+                    className="w-full md:w-auto px-8 py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-xl hover:from-amber-600 hover:to-orange-600 transition-all font-semibold text-base shadow-lg shadow-amber-500/30 flex items-center gap-2"
+                  >
+                    <ListOrdered className="w-5 h-5" />
+                    加入候补名单
+                  </button>
+                )}
+                
+                {waitlistPosition && (
+                  <div className="inline-flex items-center gap-3 px-6 py-3 bg-amber-50 border border-amber-200 rounded-xl">
+                    <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                      <ListOrdered className="w-5 h-5 text-amber-600" />
+                    </div>
+                    <div>
+                      <div className="font-semibold text-amber-800">候补排队中</div>
+                      <div className="text-sm text-amber-600">当前排第 <strong>{waitlistPosition}</strong> 位，有名额会自动递补</div>
+                    </div>
+                    <button onClick={handleLeaveWaitlist} className="p-2 hover:bg-amber-200 rounded-lg text-amber-700" title="退出候补">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {(!isFull || waitlistPosition) && (
+                  <button
+                    onClick={handleEnroll}
+                    disabled={isFull || deadlinePassed || course.status === 'ended'}
+                    className="w-full md:w-auto px-8 py-3.5 bg-gradient-to-r from-primary-600 to-indigo-600 text-white rounded-xl hover:from-primary-700 hover:to-indigo-700 transition-all font-semibold text-base shadow-lg shadow-primary-600/30 disabled:from-gray-300 disabled:to-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+                  >
+                    {isFull ? '名额已满，无法报名' : deadlinePassed ? '报名已截止' : course.needApproval ? '提交报名申请（需审批）' : '立即报名学习'}
+                  </button>
+                )}
+              </div>
             ) : (
               <div className={`inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold ${myEnrollment.status === 'pending' ? 'bg-amber-100 text-amber-700' : myEnrollment.status === 'approved' ? 'bg-green-100 text-green-700' : myEnrollment.status === 'completed' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'}`}>
                 {myEnrollment.status === 'pending' && <span>⏳ 报名审批中，请等待主管审核</span>}

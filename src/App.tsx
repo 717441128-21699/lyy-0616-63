@@ -11,6 +11,7 @@ import MyRecords from './pages/employee/MyRecords';
 import MyCertificates from './pages/employee/MyCertificates';
 import SignInPage from './pages/employee/SignInPage';
 import QuizPage from './pages/employee/QuizPage';
+import TeamDashboard from './pages/employee/TeamDashboard';
 import HRDashboard from './pages/hr/HRDashboard';
 import CourseManagement from './pages/hr/CourseManagement';
 import CourseForm from './pages/hr/CourseForm';
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="courses/:id" element={<CourseDetail />} />
         <Route path="learning/:enrollmentId" element={<LearningCenter />} />
         <Route path="my-enrollments" element={<MyEnrollments />} />
+        <Route path="team-dashboard" element={<TeamDashboard />} />
         <Route path="my-records" element={<MyRecords />} />
         <Route path="my-certificates" element={<MyCertificates />} />
         <Route path="signin/:courseId" element={<SignInPage />} />

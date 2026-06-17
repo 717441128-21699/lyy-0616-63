@@ -1,4 +1,4 @@
-import type { User, Course, Enrollment, LearningProgress, AttendanceRecord, QuizAttempt, Certificate, Quiz, EnrollmentStatus, AttendanceStatus } from '../types';
+import type { User, Course, Enrollment, LearningProgress, AttendanceRecord, QuizAttempt, Certificate, Quiz, EnrollmentStatus, AttendanceStatus, LearningNote, ChapterQuestion, WaitlistEntry } from '../types';
 import { mockUsers, mockCourses, mockEnrollments, mockLearningProgress, mockAttendanceRecords, mockQuizAttempts, mockCertificates, mockQuizzes } from './mockData';
 
 const STORAGE_KEYS = {
@@ -10,6 +10,9 @@ const STORAGE_KEYS = {
   quizzes: 'ets_quizzes',
   quizAttempts: 'ets_quizAttempts',
   certificates: 'ets_certificates',
+  learningNotes: 'ets_learningNotes',
+  chapterQuestions: 'ets_chapterQuestions',
+  waitlist: 'ets_waitlist',
   currentUserId: 'ets_currentUserId',
 };
 
@@ -44,6 +47,9 @@ export function initAllData() {
   initStorage(STORAGE_KEYS.quizzes, mockQuizzes);
   initStorage(STORAGE_KEYS.quizAttempts, mockQuizAttempts);
   initStorage(STORAGE_KEYS.certificates, mockCertificates);
+  initStorage(STORAGE_KEYS.learningNotes, []);
+  initStorage(STORAGE_KEYS.chapterQuestions, []);
+  initStorage(STORAGE_KEYS.waitlist, []);
 }
 
 export function resetAllData() {
@@ -492,4 +498,211 @@ export function getMonthlyHours(userId: string, year: number): { month: number; 
   });
 
   return result;
+}
+
+export function getLearningNotesByUserAndChapter(userId: string, courseId: string, chapterId: string): LearningNote[] {
+  const notes = initStorage<LearningNote[]>(STORAGE_KEYS.learningNotes, []);
+  return notes.filter(n => n.userId === userId && n.courseId === courseId && n.chapterId === chapterId)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+}
+
+export function getLearningNotesByUser(userId: string, courseId?: string): LearningNote[] {
+  const notes = initStorage<LearningNote[]>(STORAGE_KEYS.learningNotes, []);
+  const filtered = notes.filter(n => n.userId === userId && (courseId ? n.courseId === courseId : true));
+  return filtered.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+}
+
+export function createLearningNote(courseId: string, chapterId: string, userId: string, content: string): LearningNote {
+  const notes = initStorage<LearningNote[]>(STORAGE_KEYS.learningNotes, []);
+  const now = new Date().toISOString();
+  const note: LearningNote = {
+    id: generateId('note'),
+    courseId,
+    chapterId,
+    userId,
+    content,
+    createdAt: now,
+    updatedAt: now,
+  };
+  notes.push(note);
+  saveToStorage(STORAGE_KEYS.learningNotes, notes);
+  return note;
+}
+
+export function updateLearningNote(id: string, content: string): LearningNote | undefined {
+  const notes = initStorage<LearningNote[]>(STORAGE_KEYS.learningNotes, []);
+  const index = notes.findIndex(n => n.id === id);
+  if (index === -1) return undefined;
+  notes[index] = { ...notes[index], content, updatedAt: new Date().toISOString() };
+  saveToStorage(STORAGE_KEYS.learningNotes, notes);
+  return notes[index];
+}
+
+export function deleteLearningNote(id: string): boolean {
+  const notes = initStorage<LearningNote[]>(STORAGE_KEYS.learningNotes, []);
+  const filtered = notes.filter(n => n.id !== id);
+  saveToStorage(STORAGE_KEYS.learningNotes, filtered);
+  return filtered.length < notes.length;
+}
+
+export function getQuestionsByCourse(courseId: string): ChapterQuestion[] {
+  const questions = initStorage<ChapterQuestion[]>(STORAGE_KEYS.chapterQuestions, []);
+  return questions.filter(q => q.courseId === courseId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export function getQuestionsByChapter(courseId: string, chapterId: string): ChapterQuestion[] {
+  const questions = initStorage<ChapterQuestion[]>(STORAGE_KEYS.chapterQuestions, []);
+  return questions.filter(q => q.courseId === courseId && q.chapterId === chapterId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export function getQuestionsByUser(userId: string): ChapterQuestion[] {
+  const questions = initStorage<ChapterQuestion[]>(STORAGE_KEYS.chapterQuestions, []);
+  return questions.filter(q => q.userId === userId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export function createQuestion(courseId: string, chapterId: string, userId: string, question: string): ChapterQuestion {
+  const questions = initStorage<ChapterQuestion[]>(STORAGE_KEYS.chapterQuestions, []);
+  const user = getUserById(userId);
+  const q: ChapterQuestion = {
+    id: generateId('q'),
+    courseId,
+    chapterId,
+    userId,
+    userName: user?.name,
+    userAvatar: user?.avatar,
+    question,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  questions.push(q);
+  saveToStorage(STORAGE_KEYS.chapterQuestions, questions);
+  return q;
+}
+
+export function answerQuestion(questionId: string, answer: string, answeredBy: string): ChapterQuestion | undefined {
+  const questions = initStorage<ChapterQuestion[]>(STORAGE_KEYS.chapterQuestions, []);
+  const index = questions.findIndex(q => q.id === questionId);
+  if (index === -1) return undefined;
+  const now = new Date().toISOString();
+  const user = getUserById(answeredBy);
+  questions[index] = {
+    ...questions[index],
+    answer,
+    answeredBy: user?.name || answeredBy,
+    answeredAt: now,
+    status: 'answered',
+  };
+  saveToStorage(STORAGE_KEYS.chapterQuestions, questions);
+  return questions[index];
+}
+
+export function getWaitlistByCourse(courseId: string): WaitlistEntry[] {
+  const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
+  return list.filter(e => e.courseId === courseId && e.status === 'waiting')
+    .sort((a, b) => a.position - b.position);
+}
+
+export function getWaitlistByUser(userId: string): WaitlistEntry[] {
+  const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
+  return list.filter(e => e.userId === userId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export function getUserWaitlistPosition(courseId: string, userId: string): number | null {
+  const list = getWaitlistByCourse(courseId);
+  const entry = list.find(e => e.userId === userId);
+  return entry ? entry.position : null;
+}
+
+export function addToWaitlist(courseId: string, userId: string): WaitlistEntry {
+  const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
+  const user = getUserById(userId);
+  const courseList = list.filter(e => e.courseId === courseId && e.status === 'waiting');
+  const position = courseList.length + 1;
+  
+  const entry: WaitlistEntry = {
+    id: generateId('wl'),
+    courseId,
+    userId,
+    userName: user?.name,
+    userAvatar: user?.avatar,
+    position,
+    status: 'waiting',
+    createdAt: new Date().toISOString(),
+  };
+  
+  list.push(entry);
+  saveToStorage(STORAGE_KEYS.waitlist, list);
+  return entry;
+}
+
+export function removeFromWaitlist(entryId: string): boolean {
+  const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
+  const entry = list.find(e => e.id === entryId);
+  if (!entry) return false;
+  
+  const filtered = list.filter(e => e.id !== entryId);
+  
+  const remaining = filtered.filter(e => e.courseId === entry.courseId && e.status === 'waiting')
+    .sort((a, b) => a.position - b.position);
+  remaining.forEach((e, i) => {
+    const idx = filtered.findIndex(f => f.id === e.id);
+    if (idx >= 0) filtered[idx].position = i + 1;
+  });
+  
+  saveToStorage(STORAGE_KEYS.waitlist, filtered);
+  return true;
+}
+
+export function processWaitlistNext(courseId: string): WaitlistEntry | null {
+  const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
+  const courseList = list.filter(e => e.courseId === courseId && e.status === 'waiting')
+    .sort((a, b) => a.position - b.position);
+  
+  if (courseList.length === 0) return null;
+  
+  const nextEntry = courseList[0];
+  const index = list.findIndex(e => e.id === nextEntry.id);
+  if (index === -1) return null;
+  
+  list[index].status = 'offered';
+  list[index].offeredAt = new Date().toISOString();
+  saveToStorage(STORAGE_KEYS.waitlist, list);
+  return list[index];
+}
+
+export function enrollFromWaitlist(entryId: string): Enrollment | null {
+  const list = initStorage<WaitlistEntry[]>(STORAGE_KEYS.waitlist, []);
+  const entry = list.find(e => e.id === entryId);
+  if (!entry || entry.status !== 'offered') return null;
+  
+  const enrollmentResult = createEnrollment(entry.courseId, entry.userId);
+  
+  if ('error' in enrollmentResult) {
+    return null;
+  }
+  
+  const remaining = list.filter(e => e.courseId === entry.courseId && e.status === 'waiting')
+    .sort((a, b) => a.position - b.position);
+  remaining.forEach((e, i) => {
+    const idx = list.findIndex(f => f.id === e.id);
+    if (idx >= 0) list[idx].position = i + 1;
+  });
+  
+  const entryIndex = list.findIndex(e => e.id === entryId);
+  if (entryIndex >= 0) list.splice(entryIndex, 1);
+  
+  saveToStorage(STORAGE_KEYS.waitlist, list);
+  return enrollmentResult;
+}
+
+export function releaseCourseSpot(courseId: string) {
+  const course = getCourseById(courseId);
+  if (!course) return;
+  
+  updateCourse(courseId, { currentParticipants: Math.max(0, course.currentParticipants - 1) });
+  processWaitlistNext(courseId);
 }

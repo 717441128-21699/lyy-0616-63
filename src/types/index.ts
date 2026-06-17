@@ -126,3 +126,41 @@ export interface LearningRecord {
   certificates: number;
   avgScore: number;
 }
+
+export interface LearningNote {
+  id: string;
+  courseId: string;
+  chapterId: string;
+  userId: string;
+  userName?: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChapterQuestion {
+  id: string;
+  courseId: string;
+  chapterId: string;
+  userId: string;
+  userName?: string;
+  userAvatar?: string;
+  question: string;
+  answer?: string;
+  answeredBy?: string;
+  answeredAt?: string;
+  createdAt: string;
+  status: 'pending' | 'answered';
+}
+
+export interface WaitlistEntry {
+  id: string;
+  courseId: string;
+  userId: string;
+  userName?: string;
+  userAvatar?: string;
+  position: number;
+  status: 'waiting' | 'offered' | 'expired' | 'cancelled';
+  createdAt: string;
+  offeredAt?: string;
+}
