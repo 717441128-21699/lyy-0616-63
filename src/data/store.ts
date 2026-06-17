@@ -187,21 +187,39 @@ export function updateEnrollment(id: string, updates: Partial<Enrollment>): Enro
 export function approveEnrollmentByManager(enrollmentId: string): Enrollment | undefined {
   const enrollment = getEnrollmentById(enrollmentId);
   if (!enrollment) return undefined;
+  const course = getCourseById(enrollment.courseId);
+  if (!course) return undefined;
+  
+  if (course.currentParticipants >= course.maxParticipants) {
+    return undefined;
+  }
+  
   const now = new Date().toISOString();
-  return updateEnrollment(enrollmentId, {
+  const updated = updateEnrollment(enrollmentId, {
     managerApprovalStatus: 'approved',
     managerApprovedAt: now,
     status: 'approved',
     approvedAt: now,
   });
+  
+  if (updated) {
+    updateCourse(course.id, { currentParticipants: course.currentParticipants + 1 });
+  }
+  
+  return updated;
 }
 
 export function rejectEnrollmentByManager(enrollmentId: string, reason: string): Enrollment | undefined {
-  return updateEnrollment(enrollmentId, {
+  const enrollment = getEnrollmentById(enrollmentId);
+  if (!enrollment) return undefined;
+  
+  const updated = updateEnrollment(enrollmentId, {
     managerApprovalStatus: 'rejected',
     status: 'rejected',
     rejectedReason: reason,
   });
+  
+  return updated;
 }
 
 export function getLearningProgress(): LearningProgress[] {
@@ -305,6 +323,26 @@ export function getQuizByCourseId(courseId: string): Quiz | undefined {
   return getAllQuizzes().find(q => q.courseId === courseId);
 }
 
+export function createQuiz(quizData: Omit<Quiz, 'id'>): Quiz {
+  const quizzes = getAllQuizzes();
+  const quiz: Quiz = {
+    ...quizData,
+    id: generateId('quiz'),
+  };
+  quizzes.push(quiz);
+  saveToStorage(STORAGE_KEYS.quizzes, quizzes);
+  return quiz;
+}
+
+export function updateQuiz(id: string, updates: Partial<Quiz>): Quiz | undefined {
+  const quizzes = getAllQuizzes();
+  const index = quizzes.findIndex(q => q.id === id);
+  if (index === -1) return undefined;
+  quizzes[index] = { ...quizzes[index], ...updates };
+  saveToStorage(STORAGE_KEYS.quizzes, quizzes);
+  return quizzes[index];
+}
+
 export function getQuizAttempts(): QuizAttempt[] {
   return initStorage(STORAGE_KEYS.quizAttempts, mockQuizAttempts);
 }
@@ -386,7 +424,7 @@ export function getCertificatesByUser(userId: string): Certificate[] {
   return getCertificates().filter(c => c.userId === userId);
 }
 
-function createCertificate(courseId: string, userId: string, score: number): Certificate {
+export function createCertificate(courseId: string, userId: string, score: number): Certificate {
   const course = getCourseById(courseId)!;
   const date = new Date();
   const cert: Certificate = {

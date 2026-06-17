@@ -1,49 +1,66 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getCurrentUser, getEnrollmentsByUserId, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers } from '../../data/store';
+import { getCurrentUser, getAllEnrollments, getAllCourses, approveEnrollmentByManager, rejectEnrollmentByManager, getProgressByEnrollment, getAllUsers } from '../../data/store';
 import { ENROLLMENT_STATUS_LABELS, ENROLLMENT_STATUS_COLORS, METHOD_LABELS, METHOD_COLORS, METHOD_ICONS, STATUS_LABELS, STATUS_COLORS, formatDate, formatDateTime } from '../../utils/constants';
 import { BookOpen, Calendar, Clock, Users, CheckCircle, XCircle, ChevronRight, MapPin } from 'lucide-react';
-import { useState } from 'react';
 import type { Enrollment, User } from '../../types';
 
 export default function MyEnrollments() {
   const user = getCurrentUser()!;
-  const courses = getAllCourses();
-  const enrollments = getEnrollmentsByUserId(user.id);
+  const [refreshKey, setRefreshKey] = useState(0);
+  
+  const courses = useMemo(() => getAllCourses(), [refreshKey]);
+  const allEnrollments = useMemo(() => getAllEnrollments(), [refreshKey]);
+  const allUsers = useMemo<User[]>(() => getAllUsers(), []);
+  
+  const isManager = user.role === 'manager';
+  const subordinates = isManager ? allUsers.filter((u) => u.managerId === user.id) : [];
+  const subordinateIds = subordinates.map((u) => u.id);
+  
+  const enrollments = useMemo(() => {
+    if (isManager) {
+      return allEnrollments.filter(e => e.userId === user.id || subordinateIds.includes(e.userId));
+    }
+    return allEnrollments.filter(e => e.userId === user.id);
+  }, [allEnrollments, isManager, subordinateIds, user.id]);
 
   const [filter, setFilter] = useState<'all' | Enrollment['status']>('all');
   const [actionToast, setActionToast] = useState<string | null>(null);
-
-  const isManager = user.role === 'manager';
-  const allUsers = useMemo<User[]>(() => getAllUsers(), []);
-  const subordinates = isManager ? allUsers.filter((u) => u.managerId === user.id) : [];
-  const subordinateIds = subordinates.map((u) => u.id);
 
   const pendingApprovals = isManager
     ? enrollments.filter(e => subordinateIds.includes(e.userId) && e.managerApprovalStatus === 'pending')
     : [];
 
   const filtered = enrollments.filter(e => {
-    if (!isManager && e.userId !== user.id) return false;
-    if (isManager && e.userId !== user.id && !subordinateIds.includes(e.userId)) return false;
     if (filter !== 'all' && e.status !== filter) return false;
     return true;
   });
 
   const getCourse = (id: string) => courses.find(c => c.id === id);
 
+  const refresh = useCallback(() => {
+    setRefreshKey(prev => prev + 1);
+  }, []);
+
   const handleApprove = (id: string) => {
-    approveEnrollmentByManager(id);
-    setActionToast('✅ 已批准报名');
-    setTimeout(() => { setActionToast(null); window.location.reload(); }, 1200);
+    const result = approveEnrollmentByManager(id);
+    if (result) {
+      setActionToast('✅ 已批准报名，员工端已同步更新');
+      refresh();
+      setTimeout(() => { setActionToast(null); }, 2000);
+    } else {
+      setActionToast('❌ 报名失败，课程名额已满');
+      setTimeout(() => { setActionToast(null); }, 2000);
+    }
   };
 
   const handleReject = (id: string) => {
     const reason = prompt('请输入拒绝原因：');
     if (reason) {
       rejectEnrollmentByManager(id, reason);
-      setActionToast('❌ 已拒绝报名');
-      setTimeout(() => { setActionToast(null); window.location.reload(); }, 1200);
+      setActionToast('❌ 已拒绝报名，员工端已同步更新');
+      refresh();
+      setTimeout(() => { setActionToast(null); }, 2000);
     }
   };
 
